@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+node_modules/
+dist/
+build/
+
+.idea/
+.vscode/
+.DS_Store
