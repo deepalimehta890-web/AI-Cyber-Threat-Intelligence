@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+pymongo
+pydantic
+pydantic-settings
+python-dotenv
+python-multipart
+pandas
+numpy
+scikit-learn
+httpx
+pytest
