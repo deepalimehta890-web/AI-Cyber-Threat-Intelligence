@@ -1,0 +1,207 @@
+"""MongoDB connection manager using PyMongo with credential-safe error handling."""
+
+import logging
+import re
+from typing import Any
+from urllib.parse import urlsplit
+
+from pydantic import SecretStr
+from pymongo import MongoClient
+from pymongo.database import Database
+from pymongo.errors import (
+    ConfigurationError,
+    ConnectionFailure,
+    OperationFailure,
+    PyMongoError,
+    ServerSelectionTimeoutError,
+)
+
+from app.core.config import settings
+
+logger: logging.Logger = logging.getLogger(__name__)
+
+# Pattern to redact userinfo (`user:password@`) in MongoDB URIs if present in messages.
+_MONGODB_USERINFO_PATTERN: re.Pattern[str] = re.compile(
+    r"(mongodb(?:\+srv)?://)([^/@\s]+)@"
+)
+
+
+class MongoDBConnectionError(RuntimeError):
+    """Raised when MongoDB configuration, connection, or ping operations fail."""
+
+
+def _sanitize_error_message(exc: Exception, raw_uri: str | None = None) -> str:
+    """Redact credentials and raw connection strings from exception text."""
+    message: str = str(exc)
+    message = _MONGODB_USERINFO_PATTERN.sub(r"\1***:***@", message)
+
+    if raw_uri:
+        message = message.replace(raw_uri, "[REDACTED_URI]")
+        parsed = urlsplit(raw_uri)
+        if parsed.password:
+            message = message.replace(parsed.password, "[REDACTED]")
+        if parsed.username:
+            message = message.replace(parsed.username, "[REDACTED]")
+
+    return message
+
+
+class MongoDBManager:
+    """Manages the lifecycle of a PyMongo client and target database handle."""
+
+    def __init__(
+        self,
+        uri: SecretStr | str | None = None,
+        database_name: str | None = None,
+        server_selection_timeout_ms: int | None = None,
+    ) -> None:
+        """Initialize the manager without opening a network connection."""
+        resolved_uri: SecretStr | str | None = (
+            uri if uri is not None else settings.mongodb_uri
+        )
+        if isinstance(resolved_uri, str):
+            self._uri: SecretStr | None = SecretStr(resolved_uri)
+        else:
+            self._uri = resolved_uri
+
+        self._database_name: str | None = (
+            database_name if database_name is not None else settings.mongodb_db_name
+        )
+        self._server_selection_timeout_ms: int = (
+            server_selection_timeout_ms
+            if server_selection_timeout_ms is not None
+            else settings.mongodb_server_selection_timeout_ms
+        )
+
+        self._client: MongoClient[dict[str, Any]] | None = None
+        self._database: Database[dict[str, Any]] | None = None
+
+    @property
+    def is_connected(self) -> bool:
+        """Return True when both the client and database handle are initialized."""
+        return self._client is not None and self._database is not None
+
+    @property
+    def client(self) -> MongoClient[dict[str, Any]]:
+        """Return the active PyMongo client or raise if not connected."""
+        if self._client is None:
+            raise MongoDBConnectionError("MongoDB client is not connected.")
+        return self._client
+
+    @property
+    def database(self) -> Database[dict[str, Any]]:
+        """Return the active MongoDB database handle or raise if not connected."""
+        if self._database is None:
+            raise MongoDBConnectionError("MongoDB database is not connected.")
+        return self._database
+
+    def connect(self) -> Database[dict[str, Any]]:
+        """Create a PyMongo client, verify connectivity with ping, and return the database."""
+        if self._client is not None and self._database is not None:
+            return self._database
+
+        raw_uri: str = self._uri.get_secret_value().strip() if self._uri else ""
+        db_name: str = self._database_name.strip() if self._database_name else ""
+
+        if not raw_uri:
+            raise MongoDBConnectionError(
+                "MongoDB URI is not configured. Set MONGODB_URI in your environment."
+            )
+        if not db_name:
+            raise MongoDBConnectionError(
+                "MongoDB database name is not configured. Set MONGODB_DB_NAME in your environment."
+            )
+
+        client: MongoClient[dict[str, Any]] | None = None
+        try:
+            client = MongoClient(
+                raw_uri,
+                serverSelectionTimeoutMS=self._server_selection_timeout_ms,
+            )
+            # Force server selection and verify connectivity because MongoClient connects lazily.
+            client.admin.command("ping")
+            self._client = client
+            self._database = client[db_name]
+            logger.info("Connected to MongoDB database '%s'.", db_name)
+            return self._database
+        except ConfigurationError as exc:
+            self._safe_close_client(client)
+            logger.error(
+                "Invalid MongoDB configuration: %s",
+                _sanitize_error_message(exc, raw_uri),
+            )
+            # Suppress exception chaining (`from None`) so raw URIs/credentials cannot leak in tracebacks.
+            raise MongoDBConnectionError(
+                "Invalid MongoDB configuration. Verify MONGODB_URI and MONGODB_DB_NAME."
+            ) from None
+        except ServerSelectionTimeoutError as exc:
+            self._safe_close_client(client)
+            logger.error(
+                "MongoDB server selection timed out: %s",
+                _sanitize_error_message(exc, raw_uri),
+            )
+            raise MongoDBConnectionError(
+                "Unable to reach MongoDB server within the configured timeout."
+            ) from None
+        except OperationFailure as exc:
+            self._safe_close_client(client)
+            logger.error(
+                "MongoDB operation/authentication failure: %s",
+                _sanitize_error_message(exc, raw_uri),
+            )
+            raise MongoDBConnectionError(
+                "MongoDB authentication or command execution failed."
+            ) from None
+        except (ConnectionFailure, PyMongoError) as exc:
+            self._safe_close_client(client)
+            logger.error(
+                "MongoDB connection failure: %s",
+                _sanitize_error_message(exc, raw_uri),
+            )
+            raise MongoDBConnectionError(
+                "Failed to connect to MongoDB."
+            ) from None
+
+    def ping(self) -> bool:
+        """Ping the MongoDB server on an active connection and return True if healthy."""
+        if self._client is None:
+            raise MongoDBConnectionError("Cannot ping MongoDB before connecting.")
+
+        raw_uri: str | None = self._uri.get_secret_value() if self._uri else None
+        try:
+            response: dict[str, Any] = self._client.admin.command("ping")
+            return float(response.get("ok", 0)) == 1.0
+        except PyMongoError as exc:
+            logger.error(
+                "MongoDB ping failed: %s",
+                _sanitize_error_message(exc, raw_uri),
+            )
+            raise MongoDBConnectionError("MongoDB health ping failed.") from None
+
+    def test_connection(self) -> bool:
+        """Connect (if needed) and ping MongoDB, returning False on any connection error."""
+        try:
+            if not self.is_connected:
+                self.connect()
+            return self.ping()
+        except MongoDBConnectionError as exc:
+            logger.warning("MongoDB connection test failed: %s", exc)
+            return False
+
+    def close(self) -> None:
+        """Close the active PyMongo client and reset connection handles."""
+        if self._client is not None:
+            self._safe_close_client(self._client)
+            self._client = None
+            self._database = None
+            logger.info("MongoDB connection closed.")
+
+    @staticmethod
+    def _safe_close_client(client: MongoClient[dict[str, Any]] | None) -> None:
+        """Close a PyMongo client safely if it was instantiated."""
+        if client is not None:
+            client.close()
+
+
+# Shared manager instance; remains disconnected until `connect()` is explicitly called.
+mongodb_manager: MongoDBManager = MongoDBManager()
