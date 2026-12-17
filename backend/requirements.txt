@@ -11,3 +11,6 @@ numpy
 scikit-learn
 httpx
 pytest
+pwdlib[argon2]
+PyJWT
+email-validator

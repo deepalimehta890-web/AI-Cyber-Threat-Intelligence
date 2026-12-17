@@ -54,6 +54,34 @@ class Settings(BaseSettings):
         description="Server selection timeout in milliseconds for PyMongo.",
     )
 
+    # Authentication / JWT settings (secret key must come from environment variables or `.env`)
+    jwt_secret_key: SecretStr | None = Field(
+        default=None,
+        description="Secret key for signing and verifying JWT access tokens loaded from JWT_SECRET_KEY.",
+    )
+    jwt_algorithm: str = Field(
+        default="HS256",
+        description="Signing algorithm used for JWT access tokens.",
+    )
+    access_token_expire_minutes: int = Field(
+        default=30,
+        ge=1,
+        description="Access token expiration lifetime in minutes.",
+    )
+
+    def get_jwt_secret_key(self) -> str:
+        """Return the configured JWT secret key or raise if missing/empty."""
+        secret: str = (
+            self.jwt_secret_key.get_secret_value().strip()
+            if self.jwt_secret_key is not None
+            else ""
+        )
+        if not secret:
+            raise ValueError(
+                "JWT_SECRET_KEY is not configured. Set a strong secret in your environment."
+            )
+        return secret
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

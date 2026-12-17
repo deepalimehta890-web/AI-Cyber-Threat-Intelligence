@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 import certifi
 from pydantic import SecretStr
-from pymongo import MongoClient
+from pymongo import ASCENDING, MongoClient
 from pymongo.database import Database
 from pymongo.errors import (
     ConfigurationError,
@@ -20,6 +20,9 @@ from pymongo.errors import (
 from app.core.config import settings
 
 logger: logging.Logger = logging.getLogger(__name__)
+
+USERS_COLLECTION_NAME: str = "users"
+USER_EMAIL_INDEX_NAME: str = "uq_users_email_normalized"
 
 # Pattern to redact userinfo (`user:password@`) in MongoDB URIs if present in messages.
 _MONGODB_USERINFO_PATTERN: re.Pattern[str] = re.compile(
@@ -208,3 +211,42 @@ class MongoDBManager:
 
 # Shared manager instance; remains disconnected until `connect()` is explicitly called.
 mongodb_manager: MongoDBManager = MongoDBManager()
+
+
+def get_database() -> Database[dict[str, Any]]:
+    """Return the active MongoDB database handle from the shared manager."""
+    if not mongodb_manager.is_connected:
+        raise MongoDBConnectionError(
+            "MongoDB database is unavailable. Ensure the connection is initialized."
+        )
+    return mongodb_manager.database
+
+
+def ensure_user_indexes(database: Database[dict[str, Any]] | None = None) -> str:
+    """Ensure a unique ascending index exists on `users.email_normalized`."""
+    target_db: Database[dict[str, Any]] = (
+        database if database is not None else get_database()
+    )
+    raw_uri: str | None = (
+        settings.mongodb_uri.get_secret_value() if settings.mongodb_uri else None
+    )
+    try:
+        index_name: str = target_db[USERS_COLLECTION_NAME].create_index(
+            [("email_normalized", ASCENDING)],
+            unique=True,
+            name=USER_EMAIL_INDEX_NAME,
+        )
+        logger.info(
+            "Ensured unique index '%s' on collection '%s'.",
+            index_name,
+            USERS_COLLECTION_NAME,
+        )
+        return index_name
+    except PyMongoError as exc:
+        logger.error(
+            "Failed to create user collection index: %s",
+            _sanitize_error_message(exc, raw_uri),
+        )
+        raise MongoDBConnectionError(
+            "Failed to ensure MongoDB user collection indexes."
+        ) from None

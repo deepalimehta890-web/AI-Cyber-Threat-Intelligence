@@ -1,0 +1,24 @@
+"""Pydantic schemas for user management and authentication."""
+
+from app.schemas.auth import TokenResponse, UserLoginRequest
+from app.schemas.user import (
+    DEFAULT_PUBLIC_ROLE,
+    UserRegisterRequest,
+    UserResponse,
+    UserRole,
+    UserRoleUpdateRequest,
+    UserStatusUpdateRequest,
+    normalize_email,
+)
+
+__all__ = [
+    "DEFAULT_PUBLIC_ROLE",
+    "TokenResponse",
+    "UserLoginRequest",
+    "UserRegisterRequest",
+    "UserResponse",
+    "UserRole",
+    "UserRoleUpdateRequest",
+    "UserStatusUpdateRequest",
+    "normalize_email",
+]
