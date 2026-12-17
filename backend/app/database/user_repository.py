@@ -110,6 +110,15 @@ class UserRepository:
             return None
         return self._to_user_response(document)
 
+    def list_users(self, *, limit: int = 100) -> list[UserResponse]:
+        """List registered user accounts without password hashes (Admin use)."""
+        try:
+            cursor = self._collection.find({}).limit(limit)
+            return [self._to_user_response(doc) for doc in cursor]
+        except PyMongoError:
+            logger.error("Database error while listing users.")
+            raise UserRepositoryError("Failed to list users.") from None
+
     def get_auth_record_by_email(self, email: str) -> dict[str, Any] | None:
         """Retrieve raw user record (including hashed_password) for internal auth only."""
         if not isinstance(email, str):
@@ -141,6 +150,15 @@ class UserRepository:
         if document is None:
             return None
         return self._to_user_response(document)
+
+    def list_users(self, *, limit: int = 100) -> list[UserResponse]:
+        """List registered user accounts without password hashes (Admin use)."""
+        try:
+            cursor = self._collection.find({}).limit(limit)
+            return [self._to_user_response(doc) for doc in cursor]
+        except PyMongoError:
+            logger.error("Database error while listing users.")
+            raise UserRepositoryError("Failed to list users.") from None
 
     def update_role(
         self, user_id: str, role: UserRole | str

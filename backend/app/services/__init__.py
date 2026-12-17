@@ -6,10 +6,12 @@ from app.services.auth_service import (
     InactiveUserError,
     InvalidCredentialsError,
 )
+from app.services.log_ingestion_service import LogIngestionService
 
 __all__ = [
     "AuthService",
     "AuthenticationError",
     "InactiveUserError",
     "InvalidCredentialsError",
+    "LogIngestionService",
 ]

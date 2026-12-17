@@ -23,6 +23,27 @@ router: APIRouter = APIRouter(
 )
 
 
+@router.get(
+    "",
+    response_model=list[UserResponse],
+    status_code=status.HTTP_200_OK,
+    summary="List registered user accounts (Admin only)",
+)
+def list_users(
+    _admin_user: Annotated[UserResponse, Depends(require_admin)],
+    user_repository: Annotated[UserRepository, Depends(get_user_repository)],
+) -> list[UserResponse]:
+    """List registered user accounts without exposing password hashes."""
+    try:
+        return user_repository.list_users()
+    except (UserRepositoryError, MongoDBConnectionError):
+        logger.error("Failed to list users due to a database error.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="User service is temporarily unavailable.",
+        ) from None
+
+
 def _validate_object_id(user_id: str) -> str:
     """Validate MongoDB ObjectId string format or raise HTTP 400."""
     cleaned: str = user_id.strip()

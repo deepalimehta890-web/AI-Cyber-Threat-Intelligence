@@ -14,3 +14,9 @@ pytest
 pwdlib[argon2]
 PyJWT
 email-validator
+anthropic
+voyageai
+langchain
+langchain-anthropic
+pypdf
+reportlab

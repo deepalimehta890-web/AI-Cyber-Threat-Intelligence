@@ -69,6 +69,57 @@ class Settings(BaseSettings):
         description="Access token expiration lifetime in minutes.",
     )
 
+    # CORS & API rate limiting
+    cors_origins: str = Field(
+        default="http://localhost:5173,http://127.0.0.1:5173",
+        description="Comma-separated list of allowed CORS origins.",
+    )
+    rate_limit_enabled: bool = Field(
+        default=True,
+        description="Enable in-memory sliding-window API rate limiting.",
+    )
+    rate_limit_requests_per_minute: int = Field(
+        default=120,
+        ge=1,
+        description="Default per-client API requests allowed per minute.",
+    )
+    auth_rate_limit_requests_per_minute: int = Field(
+        default=20,
+        ge=1,
+        description="Stricter per-client requests per minute for auth endpoints.",
+    )
+
+    # Threat Detection & ML defaults
+    detection_window_minutes: int = Field(default=15, ge=1)
+    brute_force_threshold: int = Field(default=5, ge=2)
+    high_frequency_threshold: int = Field(default=50, ge=5)
+    suspicious_ip_threshold: int = Field(default=10, ge=2)
+    anomaly_contamination: float = Field(default=0.1, gt=0.0, lt=0.5)
+    ml_model_dir: str = Field(default="backend/models")
+
+    # Claude AI Assistant (credentials must come from environment or `.env`)
+    anthropic_api_key: SecretStr | None = Field(
+        default=None,
+        description="Anthropic API key loaded from ANTHROPIC_API_KEY.",
+    )
+    claude_model: str = Field(default="claude-sonnet-4-20250514")
+    claude_max_tokens: int = Field(default=1500, ge=100, le=8192)
+
+    # Voyage AI & RAG Knowledge Base
+    voyage_api_key: SecretStr | None = Field(
+        default=None,
+        description="Voyage AI API key loaded from VOYAGE_API_KEY.",
+    )
+    voyage_embedding_model: str = Field(default="voyage-3.5")
+    rag_vector_index_name: str = Field(default="knowledge_vector_index")
+    rag_chunk_size: int = Field(default=800, ge=100, le=4000)
+    rag_chunk_overlap: int = Field(default=150, ge=0, le=1000)
+
+    # Optional AWS settings
+    aws_region: str | None = Field(default=None)
+    aws_s3_bucket: str | None = Field(default=None)
+    aws_secrets_manager_secret_id: str | None = Field(default=None)
+
     def get_jwt_secret_key(self) -> str:
         """Return the configured JWT secret key or raise if missing/empty."""
         secret: str = (
@@ -81,6 +132,40 @@ class Settings(BaseSettings):
                 "JWT_SECRET_KEY is not configured. Set a strong secret in your environment."
             )
         return secret
+
+    def get_anthropic_api_key(self) -> str:
+        """Return the configured Anthropic API key or raise if missing/empty."""
+        secret: str = (
+            self.anthropic_api_key.get_secret_value().strip()
+            if self.anthropic_api_key is not None
+            else ""
+        )
+        if not secret:
+            raise ValueError(
+                "ANTHROPIC_API_KEY is not configured. Set it in your environment."
+            )
+        return secret
+
+    def get_voyage_api_key(self) -> str:
+        """Return the configured Voyage AI API key or raise if missing/empty."""
+        secret: str = (
+            self.voyage_api_key.get_secret_value().strip()
+            if self.voyage_api_key is not None
+            else ""
+        )
+        if not secret:
+            raise ValueError(
+                "VOYAGE_API_KEY is not configured. Set it in your environment."
+            )
+        return secret
+
+    def get_cors_origins(self) -> list[str]:
+        """Parse comma-separated CORS origins cleanly."""
+        return [
+            origin.strip()
+            for origin in self.cors_origins.split(",")
+            if origin.strip()
+        ]
 
 
 @lru_cache(maxsize=1)

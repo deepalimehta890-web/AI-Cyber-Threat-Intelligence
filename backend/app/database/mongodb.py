@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 import certifi
 from pydantic import SecretStr
-from pymongo import ASCENDING, MongoClient
+from pymongo import ASCENDING, DESCENDING, MongoClient
 from pymongo.database import Database
 from pymongo.errors import (
     ConfigurationError,
@@ -249,4 +249,62 @@ def ensure_user_indexes(database: Database[dict[str, Any]] | None = None) -> str
         )
         raise MongoDBConnectionError(
             "Failed to ensure MongoDB user collection indexes."
+        ) from None
+
+
+def ensure_platform_indexes(database: Database[dict[str, Any]] | None = None) -> None:
+    """Create non-vector operational indexes for logs, threats, incidents, and AI collections."""
+    target_db: Database[dict[str, Any]] = (
+        database if database is not None else get_database()
+    )
+    raw_uri: str | None = (
+        settings.mongodb_uri.get_secret_value() if settings.mongodb_uri else None
+    )
+    try:
+        target_db["security_logs"].create_index(
+            [("timestamp", DESCENDING)], name="idx_logs_timestamp"
+        )
+        target_db["security_logs"].create_index(
+            [("source_ip", ASCENDING), ("timestamp", DESCENDING)],
+            name="idx_logs_source_ip_ts",
+        )
+        target_db["security_logs"].create_index(
+            [("severity", ASCENDING), ("event_type", ASCENDING)],
+            name="idx_logs_severity_event",
+        )
+
+        target_db["threat_events"].create_index(
+            [("fingerprint", ASCENDING)],
+            unique=True,
+            name="uq_threats_fingerprint",
+        )
+        target_db["threat_events"].create_index(
+            [("severity", ASCENDING), ("status", ASCENDING), ("detected_at", DESCENDING)],
+            name="idx_threats_sev_status_ts",
+        )
+
+        target_db["incidents"].create_index(
+            [("status", ASCENDING), ("priority", ASCENDING), ("created_at", DESCENDING)],
+            name="idx_incidents_status_priority_ts",
+        )
+        target_db["knowledge_chunks"].create_index(
+            [("document_id", ASCENDING), ("chunk_index", ASCENDING)],
+            name="idx_kb_chunks_doc",
+        )
+        target_db["ai_conversations"].create_index(
+            [("user_id", ASCENDING), ("updated_at", DESCENDING)],
+            name="idx_conversations_user_ts",
+        )
+        target_db["investigations"].create_index(
+            [("target_id", ASCENDING), ("created_at", DESCENDING)],
+            name="idx_investigations_target_ts",
+        )
+        logger.info("Ensured platform MongoDB collection indexes.")
+    except PyMongoError as exc:
+        logger.error(
+            "Failed to create platform collection indexes: %s",
+            _sanitize_error_message(exc, raw_uri),
+        )
+        raise MongoDBConnectionError(
+            "Failed to ensure MongoDB platform collection indexes."
         ) from None

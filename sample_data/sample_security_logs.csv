@@ -1,0 +1,8 @@
+timestamp,source,event_type,severity,source_ip,destination_ip,username,action,status,message
+2026-12-17T10:00:00Z,ssh-bastion,auth_failure,high,203.0.113.10,10.0.0.5,admin,login,401,Failed SSH password attempt for admin
+2026-12-17T10:00:15Z,ssh-bastion,auth_failure,high,203.0.113.10,10.0.0.5,admin,login,401,Failed SSH password attempt for admin
+2026-12-17T10:00:30Z,ssh-bastion,auth_failure,high,203.0.113.10,10.0.0.5,root,login,401,Failed SSH password attempt for root
+2026-12-17T10:00:45Z,ssh-bastion,auth_failure,high,203.0.113.10,10.0.0.5,ubuntu,login,401,Failed SSH password attempt for ubuntu
+2026-12-17T10:01:00Z,ssh-bastion,auth_failure,high,203.0.113.10,10.0.0.5,ec2-user,login,401,Failed SSH password attempt for ec2-user
+2026-12-17T10:02:10Z,web-waf,http_probe,critical,203.0.113.10,10.0.0.20,,http_get,403,"GET /api/users?id=1' UNION SELECT username,password FROM users --"
+2026-12-17T10:05:00Z,web-gateway,login_success,info,10.0.1.25,10.0.0.20,alice,login,200,Authenticated user session started
