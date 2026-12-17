@@ -5,6 +5,7 @@ import re
 from typing import Any
 from urllib.parse import urlsplit
 
+import certifi
 from pydantic import SecretStr
 from pymongo import MongoClient
 from pymongo.database import Database
@@ -114,9 +115,11 @@ class MongoDBManager:
 
         client: MongoClient[dict[str, Any]] | None = None
         try:
+            # Use certifi's public CA bundle so TLS verification remains strict even if SSL_CERT_FILE is overridden.
             client = MongoClient(
                 raw_uri,
                 serverSelectionTimeoutMS=self._server_selection_timeout_ms,
+                tlsCAFile=certifi.where(),
             )
             # Force server selection and verify connectivity because MongoClient connects lazily.
             client.admin.command("ping")

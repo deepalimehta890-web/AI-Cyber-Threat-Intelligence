@@ -1,6 +1,7 @@
 fastapi
 uvicorn[standard]
 pymongo
+certifi
 pydantic
 pydantic-settings
 python-dotenv
